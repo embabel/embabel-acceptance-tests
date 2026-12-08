@@ -52,7 +52,9 @@ public class EmbabelA2AServerExtension implements BeforeAllCallback, AfterAllCal
     // Maven artifact coordinates
     private static final String GROUP_ID = "com.embabel.example.java";
     private static final String ARTIFACT_ID = "example-agent-java";
-    private static final String DEFAULT_VERSION = "1.5.6-SNAPSHOT";
+    // Version to download. Surefire sets this system property from the Maven property
+    // embabel-agent.version (root pom.xml); override per run with -Dembabel-agent.version=<version>.
+    private static final String AGENT_VERSION_PROPERTY = "embabel.agent.version";
 
     // Repository URLs
     private static final List<String> MAVEN_REPOSITORIES = List.of(
@@ -209,13 +211,17 @@ public class EmbabelA2AServerExtension implements BeforeAllCallback, AfterAllCal
     private void initializeContainer() throws Exception {
         log("Initializing containers (singleton - shared across all tests)");
 
+        // Resolve before starting anything, so a missing version fails without leaving containers behind
+        String agentVersion = resolveAgentVersion();
+        log("Embabel Agent version under test: " + agentVersion);
+
         // Create shared network so the app container can reach Zipkin by hostname
         network = Network.newNetwork();
 
         // Start Zipkin first — the app needs it available at startup for trace export
         startZipkinContainer();
 
-        downloadedJarPath = downloadJarLocally();
+        downloadedJarPath = downloadJarLocally(agentVersion);
         var image = buildDockerImage(downloadedJarPath);
         var envVars = buildEnvironmentVariables();
 
@@ -342,11 +348,21 @@ public class EmbabelA2AServerExtension implements BeforeAllCallback, AfterAllCal
                 zipkinContainer.getHost(), zipkinContainer.getMappedPort(ZIPKIN_PORT));
     }
 
-    private Path downloadJarLocally() throws Exception {
+    private static String resolveAgentVersion() {
+        String version = System.getProperty(AGENT_VERSION_PROPERTY);
+        if (version == null || version.isBlank()) {
+            throw new IllegalStateException("System property '" + AGENT_VERSION_PROPERTY + "' is not set. "
+                    + "Maven passes it from the embabel-agent.version property in pom.xml; when running "
+                    + "outside Maven, add -D" + AGENT_VERSION_PROPERTY + "=<version> to the run configuration.");
+        }
+        return version.trim();
+    }
+
+    private Path downloadJarLocally(String version) throws Exception {
         Path tempDir = Files.createTempDirectory("embabel-test-");
         Path jarPath = tempDir.resolve(ARTIFACT_ID + ".jar");
 
-        List<String> command = buildMavenCommand(tempDir);
+        List<String> command = buildMavenCommand(tempDir, version);
 
         int exitCode = executeMavenCommand(command);
         if (exitCode != 0) {
@@ -361,7 +377,7 @@ public class EmbabelA2AServerExtension implements BeforeAllCallback, AfterAllCal
         return jarPath;
     }
 
-    private List<String> buildMavenCommand(Path outputDirectory) {
+    private List<String> buildMavenCommand(Path outputDirectory, String version) {
         String mavenExecutable = getMavenExecutable();
         String repositoriesArg = buildRepositoriesArgument();
 
@@ -369,7 +385,7 @@ public class EmbabelA2AServerExtension implements BeforeAllCallback, AfterAllCal
         command.add(mavenExecutable);
         command.add("dependency:copy");
         command.add("-U");
-        command.add(String.format("-Dartifact=%s:%s:%s:jar", GROUP_ID, ARTIFACT_ID, DEFAULT_VERSION));
+        command.add(String.format("-Dartifact=%s:%s:%s:jar", GROUP_ID, ARTIFACT_ID, version));
         command.add("-DoutputDirectory=" + outputDirectory.toAbsolutePath());
         command.add("-Dmdep.stripVersion=true");
 

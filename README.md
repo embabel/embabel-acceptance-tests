@@ -198,14 +198,30 @@ Container Stops on JVM Shutdown
 
 ## Configuration
 
+### Embabel Agent Version
+
+The version under test is set in one place: the `embabel-agent.version` property in the root `pom.xml`.
+It selects both the Embabel Agent BOM and the `example-agent-java` jar that runs in the container.
+Surefire passes it to the tests as the `embabel.agent.version` system property, and the extension
+logs it at startup (`Embabel Agent version under test: ...`).
+
+Override it for a single run (the version must be published for both the BOM and `example-agent-java`):
+
+```bash
+./mvnw test -Dembabel-agent.version=1.5.7-SNAPSHOT
+```
+
+Running a test from the IDE outside Maven? Add `-Dembabel.agent.version=<version>` to the run
+configuration's VM options. IntelliJ IDEA already passes Surefire's `systemPropertyVariables` by default
+(Settings → Build Tools → Maven → Running Tests).
+
 ### EmbabelA2AServerExtension
 
-Default configuration (in extension class):
+Container defaults (in extension class):
 
 ```java
-private static final String DEFAULT_VERSION = "0.3.3-SNAPSHOT";
 private static final int DEFAULT_SERVER_PORT = 8080;
-private static final String DEFAULT_JVM_ARGS = "-Xmx512m";
+private static final String DEFAULT_JVM_ARGS = "-Xmx1024m";
 private static final Duration DEFAULT_STARTUP_TIMEOUT = Duration.ofMinutes(2);
 ```
 
@@ -235,6 +251,9 @@ The extension uses a **singleton pattern**:
 
 # Run only active tests
 ./mvnw test -Dtest=HoroscopeAgentTest,FactCheckerAgentTest
+
+# Test a different Embabel Agent version
+./mvnw test -Dembabel-agent.version=1.5.7-SNAPSHOT
 
 # Run with verbose output
 ./mvnw test -X
@@ -353,7 +372,7 @@ JAR not found at expected path
 ```
 
 **Solutions:**
-1. Verify version `0.3.3-SNAPSHOT` exists in Embabel Artifactory
+1. Verify the version under test (`embabel-agent.version`, logged at startup) exists for `example-agent-java` in Embabel Artifactory
 2. Check network access to `repo.embabel.com`
 3. Clear Maven local repository: `rm -rf ~/.m2/repository/com/embabel`
 
